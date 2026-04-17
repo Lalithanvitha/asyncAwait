@@ -1,0 +1,454 @@
+# 1️⃣ Why `Promise.all` is Faster
+
+### Sequential execution (slow)
+
+Example:
+
+```javascript
+await task1();
+await task2();
+await task3();
+```
+
+Suppose each task takes **2 seconds**.
+
+Timeline:
+
+```
+task1 → 2s
+task2 → 2s
+task3 → 2s
+```
+
+Total time:
+
+```
+2 + 2 + 2 = 6 seconds
+```
+
+Because the **next task waits for the previous one to finish**.
+
+Execution:
+
+```
+task1 finishes → start task2
+task2 finishes → start task3
+```
+
+---
+
+### Parallel execution with `Promise.all`
+
+```javascript
+await Promise.all([
+  task1(),
+  task2(),
+  task3()
+]);
+```
+
+Now all tasks **start immediately**.
+
+Timeline:
+
+```
+task1 → 2s
+task2 → 2s
+task3 → 2s
+```
+
+But they run **simultaneously**.
+
+Total time:
+
+```
+max(2,2,2) = 2 seconds
+```
+
+---
+
+### Why this happens internally
+
+When you call:
+
+```javascript
+task1()
+task2()
+task3()
+```
+
+Each function **returns a Promise immediately** and starts its async work (timer, network request, database call).
+
+JavaScript doesn't block while waiting.
+
+So all operations run **in the background at the same time**.
+
+`Promise.all` simply:
+
+```
+waits until all promises resolve
+```
+
+---
+
+### Real Backend Example
+
+Fetching multiple services:
+
+```
+User service
+Order service
+Notification service
+```
+
+Sequential:
+
+```
+user → orders → notifications
+```
+
+Parallel:
+
+```
+user + orders + notifications
+```
+
+APIs often become **2–5× faster** using `Promise.all`.
+
+---
+
+# 2️⃣ Why Async Functions Return Promises
+
+An `async` function is **syntactic sugar over Promises**.
+
+Example:
+
+```javascript
+async function getData(){
+    return 10;
+}
+```
+
+Internally JavaScript converts it to:
+
+```javascript
+function getData(){
+    return Promise.resolve(10);
+}
+```
+
+---
+
+### Why JavaScript designed it this way
+
+Because `await` needs something **to wait for**.
+
+Example:
+
+```javascript
+await fetchData();
+```
+
+`await` only works with **Promises**.
+
+So JavaScript guarantees:
+
+```
+Every async function returns a Promise
+```
+
+This allows:
+
+```
+async → await → promise chain
+```
+
+---
+
+### Example
+
+```javascript
+async function test(){
+    return "Hello";
+}
+```
+
+Actual result:
+
+```
+Promise { "Hello" }
+```
+
+So you can do:
+
+```javascript
+test().then(console.log)
+```
+
+---
+
+### Error behavior
+
+```javascript
+async function test(){
+    throw "Error";
+}
+```
+
+Internally becomes:
+
+```
+Promise.reject("Error")
+```
+
+That’s why:
+
+```
+throw → reject
+return → resolve
+```
+
+---
+
+# 3️⃣ How Event Loop Scheduling Works
+
+JavaScript is **single-threaded**.
+
+This means:
+
+```
+One call stack
+One instruction at a time
+```
+
+But it can still do **asynchronous work** using the **event loop**.
+
+---
+
+### Components of the Event Loop
+
+```
+Call Stack
+Web APIs (timers, network)
+Microtask Queue
+Macrotask Queue
+Event Loop
+```
+
+---
+
+### Execution Flow
+
+1️⃣ Run synchronous code in **Call Stack**
+
+2️⃣ Async operations move to **Web APIs**
+
+3️⃣ When finished, callbacks go to **queues**
+
+4️⃣ Event loop checks:
+
+```
+If call stack empty → execute queued tasks
+```
+
+---
+
+### Priority Order
+
+```
+Call Stack
+↓
+Microtasks (Promises)
+↓
+Macrotasks (setTimeout)
+```
+
+---
+
+### Example
+
+```javascript
+console.log("Start");
+
+setTimeout(()=>console.log("Timeout"),0);
+
+Promise.resolve().then(()=>console.log("Promise"));
+
+console.log("End");
+```
+
+Execution:
+
+```
+Call stack:
+Start
+End
+
+Microtask queue:
+Promise
+
+Macrotask queue:
+Timeout
+```
+
+Final output:
+
+```
+Start
+End
+Promise
+Timeout
+```
+
+Because **microtasks always run before macrotasks**.
+
+---
+
+# 4️⃣ Why Concurrency Limits Are Needed
+
+Running everything in parallel is **not always good**.
+
+Example:
+
+```
+1000 API calls at once
+```
+
+Problems:
+
+---
+
+### 1️⃣ Server overload
+
+Example:
+
+```
+Database connection pool = 10
+```
+
+If you start:
+
+```
+1000 queries
+```
+
+The database may:
+
+```
+crash
+timeout
+reject requests
+```
+
+---
+
+### 2️⃣ Memory usage
+
+Each async operation consumes:
+
+```
+memory
+network sockets
+CPU scheduling
+```
+
+Too many tasks → **memory spikes**.
+
+---
+
+### 3️⃣ API rate limits
+
+Many APIs allow only:
+
+```
+10 requests / second
+```
+
+If you send:
+
+```
+100 requests instantly
+```
+
+You get:
+
+```
+429 Too Many Requests
+```
+
+---
+
+### 4️⃣ Resource bottlenecks
+
+Example resources:
+
+```
+CPU
+network
+disk
+database
+```
+
+They have **limited capacity**.
+
+Concurrency control keeps them **stable**.
+
+# Example Concurrency Limit
+tasks = 10
+limit = 3
+Execution:
+task1 task2 task3
+(wait)
+
+task4 task5 task6
+(wait)
+
+task7 task8 task9
+(wait)
+
+task10
+So at most:
+3 running at the same time
+This prevents system overload.
+
+
+
+# 5️⃣ How Big Backend Systems Use This
+
+Large systems always control concurrency.
+
+Examples:
+Image processing pipelines
+Email sending services
+File upload servers
+Background job queues
+
+
+Libraries that implement this:
+BullMQ
+PQueue
+p-limit
+RabbitMQ workers
+
+
+# 6️⃣ The Big Picture
+
+These four concepts connect like this:
+Promises → represent async results
+async/await → cleaner syntax for promises
+Event loop → schedules async execution
+Promise.all → parallel execution
+Concurrency limit → controlled parallel execution
+
+
+So backend async flow looks like:
+Async tasks
+↓
+Event loop scheduling
+↓
+Parallel execution (Promise.all)
+↓
+Controlled with concurrency limits
+
+
+
